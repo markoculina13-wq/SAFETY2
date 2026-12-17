@@ -73,21 +73,26 @@ app.post("/api/posalji-json", async (req, res) => {
     });
     if (!media.id) throw new WaError("upload", 200, "no_media_id");
 
+        const isDoc = process.env.WA_MODE === "document";
     await waFetch("poruka", `${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to: TO,
-        type: "template",
-        template: {
-          name: TEMPLATE,
-          language: { code: "hr" },
-          components: [
-            { type: "header", parameters: [{ type: "document", document: { id: media.id, filename } }] },
-          ],
-        },
-      }),
+      body: JSON.stringify(
+        isDoc
+          ? { messaging_product: "whatsapp", to: TO, type: "document", document: { id: media.id, filename } }
+          : {
+              messaging_product: "whatsapp",
+              to: TO,
+              type: "template",
+              template: {
+                name: TEMPLATE,
+                language: { code: "hr" },
+                components: [
+                  { type: "header", parameters: [{ type: "document", document: { id: media.id, filename } }] },
+                ],
+              },
+            }
+      ),
     });
 
     res.status(200).json({ ok: true });
