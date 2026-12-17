@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prijava događaja</title>
+<meta name="theme-color" content="#12365F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Prijava SL">
+<link rel="apple-touch-icon" href="ikone/prijava-180.png">
+<link rel="icon" href="ikone/prijava-192.png">
+<script>
+// mobilna aplikacija (PWA): manifest i service worker rade samo kad je obrazac objavljen na web adresi (https)
+if(/^https?:$/.test(location.protocol)){
+  var ml=document.createElement("link");ml.rel="manifest";ml.href="prijava.webmanifest";document.head.appendChild(ml);
+  if("serviceWorker" in navigator&&window.isSecureContext)addEventListener("load",function(){navigator.serviceWorker.register("prijava-sw.js").catch(function(){})})}
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{--bg:#EDF1F5;--surface:#fff;--ink:#101C2B;--muted:#546374;--line:#CBD5DF;--tw:#F2B705;--sel:#FFF3C4;--selb:#B58900;--btn:#12365F;--btnink:#fff;--err:#B3261E;--ok:#1B7A43;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0C141D;--surface:#15202C;--ink:#E8EEF4;--muted:#9AA8B7;--line:#2B3A4A;--sel:#3A3110;--selb:#F2B705;--btn:#F2B705;--btnink:#101C2B;--err:#FF8A80;--ok:#6FD39A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0C141D;--surface:#15202C;--ink:#E8EEF4;--muted:#9AA8B7;--line:#2B3A4A;--sel:#3A3110;--selb:#F2B705;--btn:#F2B705;--btnink:#101C2B;--err:#FF8A80;--ok:#6FD39A;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+header{padding:18px 20px 6px}
+.step{font-size:14px;color:var(--muted);margin:0 0 8px}
+.taxi{height:6px;background:repeating-linear-gradient(90deg,var(--line) 0 10px,transparent 10px 18px)}
+.taxi i{display:block;height:6px;background:repeating-linear-gradient(90deg,var(--tw) 0 10px,transparent 10px 18px);transition:width .4s}
+main{flex:1;padding:14px 20px 24px}
+h1{font-size:30px;line-height:1.15;margin:8px 0 12px;letter-spacing:-.01em}
+h2{font-size:23px;line-height:1.2;margin:4px 0 6px}
+p{margin:0 0 12px}.muted{color:var(--muted)}
+.facts{list-style:none;padding:0;margin:18px 0 22px;border-top:1px solid var(--line)}
+.facts li{padding:12px 0;border-bottom:1px solid var(--line)}
+.facts b{display:block}
+.opts{display:grid;gap:8px;margin:12px 0}
+.opt{position:relative;display:block;background:var(--surface);border:1.5px solid var(--line);border-left-width:6px;border-radius:8px;padding:12px 14px;cursor:pointer;min-height:48px}
+.opt input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.opt small{display:block;color:var(--muted);font-size:14px}
+.opt.on{background:var(--sel);border-color:var(--selb)}
+.opt:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}
+.chips .opt{padding:8px 14px;border-left-width:1.5px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+.chips .opt.on{border-width:1.5px}
+label.f{display:block;font-weight:700;margin:16px 0 6px}
+input[type=text],input[type=datetime-local],select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:11px 12px;min-height:48px}
+textarea{min-height:130px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:3px solid var(--ink);outline-offset:1px}
+.err{color:var(--err);font-weight:700;margin:6px 0 0;min-height:1px}
+dl{margin:12px 0;border-top:1px solid var(--line)}
+dt{font-size:14px;color:var(--muted);padding-top:10px}
+dd{margin:0;padding:2px 0 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+nav{position:sticky;bottom:0;display:flex;gap:10px;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+button{font:700 17px/1 inherit;font-family:inherit;border-radius:10px;min-height:52px;padding:0 20px;cursor:pointer;border:1.5px solid var(--ink);background:transparent;color:var(--ink)}
+button.go{flex:1;background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+button:disabled{opacity:.6;cursor:progress}
+button:focus-visible{outline:3px solid var(--tw);outline-offset:2px}
+.ref{font-size:28px;font-weight:700;letter-spacing:.02em;margin:6px 0 16px;overflow-wrap:anywhere}
+.done{color:var(--ok)}
+.mine{margin-top:26px}.mine h2{font-size:18px}
+.mine div{padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.demo{font-size:13px;color:var(--muted);margin-top:22px}
+.lnk{min-height:44px;padding:0;border:0;font:400 13px/1.4 inherit;font-family:inherit;color:var(--muted);text-decoration:underline}
+.addf{position:relative;display:flex;align-items:center;justify-content:center;min-height:52px;border:1.5px dashed var(--ink);border-radius:10px;font-weight:700;cursor:pointer;margin:8px 0}
+.addf input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.addf:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.files{display:grid;gap:8px;margin:8px 0}
+.fi{display:flex;align-items:center;gap:12px;background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:8px}
+.fi img,.fi .vid{width:56px;height:56px;border-radius:6px;object-fit:cover;flex:none}
+.fi .vid{display:flex;align-items:center;justify-content:center;background:var(--line);font-size:20px}
+.fi .nm{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+.fi small{display:block;color:var(--muted);font-size:14px}
+.fi button{min-height:44px;padding:0 12px;font-size:15px}
+.note{background:var(--surface);border:1.5px solid var(--line);border-left:6px solid var(--tw);border-radius:8px;padding:10px 14px;margin:14px 0;font-size:15px}
+.note button{margin-top:10px;width:100%}
+.note.warn{border-left-color:var(--err)}
+@media (prefers-reduced-motion:reduce){.taxi i{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><p class="step" id="stepLabel"></p><div class="taxi" aria-hidden="true"><i id="bar" style="width:0"></i></div></header>
+<main id="main" tabindex="-1"></main>
+<nav id="nav"></nav>
+</div>
+<script>
+// Postavke za krilo: put do mrežne mape (prikazuje se djelatnicima) i ograničenja priloga
+var CFG={mapa:"\\\\server\\SL\\Ulaz prijava",maxFiles:10,maxMB:300,
+  // mobitel: kome se prijava šalje dijeljenjem (e-pošta, Teams …) – prikazuje se djelatniku; prazno = „voditelju sigurnosti letenja”
+  primatelj:""};
+var CATS=[["Pogreška pri održavanju","Pogrešna montaža, propušten korak, krivi dio"],["Alat ili strani predmet (FOD)","Zaboravljen alat, predmet u zrakoplovu"],["Tehnički kvar","Kvar sustava ili opreme"],["Dokumentacija i postupci","Nejasan, zastario ili neprovediv postupak"],["Ptice i divljač","Sudar ili blizak prolazak"],["Ljudski čimbenici","Umor, pritisak, komunikacija"],["Zemaljske operacije","Vuča, punjenje gorivom, kretanje vozila"],["Izbjegnut događaj","Zamalo, ali bez posljedica"],["Nešto drugo",""]];
+var FACT=["Umor","Vremenski pritisak","Komunikacija","Nedostatak alata ili dijelova","Nejasan postupak","Radno opterećenje","Vremenski uvjeti","Doba dana / Noćni uvjeti","Nedovoljna obuka"];
+var SEV=[["Bez posljedica","Uhvaćeno na vrijeme, nitko nije ugrožen"],["Manja","Manja šteta ili neugodnost"],["Ozbiljna","Šteta ili narušena sigurnost"],["Moglo je završiti teško / Close Call","Malo je nedostajalo do nesreće"]];
+var PHASE=["1. stupanj održavanja","2. stupanj održavanja","3. stupanj održavanja (ZTC)","Kretanje po stajanci","Kretanje po manevarskim površinama","Kretanje u blizini manevarskih površina","Rad zrakoplova na zemlji","Zemaljske operacije","Polijetanje ili slijetanje","Let","Nešto drugo"];
+// područje u Hazard Logu za svaku aktivnost iz PHASE
+var PODR=["Održavanje zrakoplova","Održavanje zrakoplova","Održavanje zrakoplova","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Letačka zadaća","Letačka zadaća","Drugo"];
+var UNITS=["393.EH","392.EA","855.PPE","395.ETH","191.ELA","194.EVH","125. EBZS"];
+var TITLES=["Što se dogodilo?","Gdje i kada?","Opiši događaj","Pregled i slanje"];
+function nowLocal(){var d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)}
+function fresh(){return{step:0,cat:null,when:nowLocal(),place:"",unit:"",ac:"",phase:PHASE[0],desc:"",factors:[],sev:null,files:[],anon:true,contact:"",ref:null,saved:null}}
+var s=fresh(),busy=false,urls=[];
+var main=document.getElementById("main"),nav=document.getElementById("nav");
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function mb(n){return n<1048576?Math.max(1,Math.round(n/1024))+" kB":(n/1048576).toFixed(1).replace(".",",")+" MB"}
+var DOCS=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv";
+function kind(f){return /^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)?"img":/^video\//.test(f.type)||/\.(mp4|mov|m4v|3gp|avi|webm|mkv)$/i.test(f.name)?"vid":/\.(pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|csv)$/i.test(f.name)?"doc":""}
+var KIND={img:"Slika",vid:"Video",doc:"Dokument"};
+function newRef(){var d=nowLocal().replace(/[-:]/g,"");return"PRI-"+d.slice(0,8)+"-"+d.slice(9,13)+"-"+Math.random().toString(36).slice(2,5).toUpperCase()}
+
+function primatelj(){return CFG.primatelj?esc(CFG.primatelj):"voditelju sigurnosti letenja"}
+// slike u anonimnoj prijavi ponovno se kodiraju kako bi se uklonili EXIF podaci (GPS, uređaj)
+async function clean(f){
+  try{var b=await createImageBitmap(f),c=document.createElement("canvas");c.width=b.width;c.height=b.height;c.getContext("2d").drawImage(b,0,0);if(b.close)b.close();
+    var o=await new Promise(function(r){c.toBlob(r,"image/jpeg",.92)});return o?{blob:o,ext:".jpg"}:null}catch(e){return null}}
+async function prep(){
+  var out=[];
+  for(var i=0;i<s.files.length;i++){
+    var f=s.files[i],k=kind(f),ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[""])[0].toLowerCase(),c=s.anon&&k=="img"?await clean(f):null;
+    out.push({name:"prilog_"+String(i+1).padStart(2,"0")+(c?c.ext:ext),blob:c?c.blob:f,kind:k})}
+  return out}
+// izvješće u formatu koji čita Hazard Log (vrsta, datumDog, opis …); detalji obrasca u polju prijava
+function record(att,prefix,mapa){
+  var w=s.when||nowLocal(),img=att.some(function(a){return a.kind=="img"}),vid=att.some(function(a){return a.kind=="vid"}),doc=att.some(function(a){return a.kind=="doc"});
+  return{id:s.ref,xlsFilename:s.ref,vrsta:"DOBROVOLJNO IZVJEŠĆE",postrojba:s.unit,datumUnosa:nowLocal().slice(0,10),datumDog:w.slice(0,10),vrijeme:w.slice(11,16),
+    mjestoDog:s.place,tip:s.ac,podrucje:PODR[PHASE.indexOf(s.phase)]||"Drugo",opis:s.desc.trim(),podnositelj:s.anon?"":s.contact.trim(),
+    priSlike:img,priIzvjesca:doc,priDrugo:vid?"Video":"",izvor:"Obrazac Prijava događaja ("+s.ref+")",updated:new Date().toISOString(),
+    prijava:{ref:s.ref,kategorija:CATS[s.cat][0],aktivnost:s.phase,cimbenici:s.factors.map(function(i){return FACT[i]}),ozbiljnost:SEV[s.sev][0],anonimno:s.anon,mapa:mapa,
+      prilozi:att.map(function(a){return{datoteka:prefix+a.name,vrsta:{img:"slika",vid:"video",doc:"dokument"}[a.kind],velicina:a.blob.size}})}}}
+// prijava se šalje JSON-om na poslužitelj, koji je prosljeđuje na WhatsApp; ništa se ne sprema u pregledniku
+async function send(btn){
+  if(busy)return;
+  busy=true;btn.disabled=true;btn.textContent="Šaljem…";
+  var e5=document.getElementById("e5");e5.innerHTML="";
+  s.ref=s.ref||newRef();
+  var ctl=new AbortController(),tm=setTimeout(function(){ctl.abort()},30000),ok=false;
+  try{
+    var att=await prep(),rec=record(att,s.ref+"_",CFG.mapa);
+    var r=await fetch("/api/posalji-json",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(rec),signal:ctl.signal,cache:"no-store"});
+    if(r.status!==200)throw new Error("HTTP "+r.status);
+    ok=true}
+  catch(e){
+    busy=false;btn.disabled=false;btn.textContent="Pošalji prijavu";
+    e5.textContent=e&&e.name=="AbortError"?"Slanje je trajalo predugo. Provjeri vezu i pokušaj ponovno.":"Prijavu nije moguće poslati. Podaci su i dalje u obrascu, pokušaj ponovno.";
+    e5.scrollIntoView({block:"center"})}
+  finally{clearTimeout(tm)}
+  if(ok)clearForm()}
+// nakon 200 OK: sva polja se brišu, ostaje samo broj prijave za potvrdu
+function clearForm(){
+  urls.forEach(URL.revokeObjectURL);urls=[];
+  var ref=s.ref,anon=s.anon;
+  s=fresh();s.step=4;s.ref=ref;s.anon=anon;s.saved="sent";
+  busy=false;render()}
+function opts(name,list,sel,type,chips){
+  return '<div class="'+(chips?"chips":"opts")+'" role="'+(type=="radio"?"radiogroup":"group")+'">'+list.map(function(o,i){
+    var t=Array.isArray(o)?o[0]:o,sub=Array.isArray(o)&&o[1]?'<small>'+o[1]+'</small>':"";
+    var on=type=="radio"?sel===i:sel.indexOf(i)>-1;
+    return '<label class="opt'+(on?" on":"")+'"><input type="'+type+'" name="'+name+'" value="'+i+'"'+(on?" checked":"")+'><span>'+t+sub+'</span></label>'}).join("")+'</div>'}
+function setNav(back,label,fn){
+  nav.innerHTML=(back?'<button type="button" id="back">Natrag</button>':"")+'<button type="button" class="go" id="next">'+label+'</button>';
+  if(back)document.getElementById("back").onclick=function(){if(busy)return;grab();s.step--;render()};
+  document.getElementById("next").onclick=fn}
+function grab(){
+  var g=function(id){var e=document.getElementById(id);return e?e.value:null};
+  if(s.step==1){s.when=g("when");s.place=g("place");s.unit=g("unit");s.ac=g("ac");s.phase=g("phase")}
+  if(s.step==2)s.desc=g("desc");
+  if(s.step==3){s.contact=g("contact")||""}}
+function bindOpts(onchg){
+  main.querySelectorAll(".opt input").forEach(function(inp){inp.onchange=function(){
+    if(inp.type=="radio")main.querySelectorAll('input[name="'+inp.name+'"]').forEach(function(x){x.parentNode.classList.toggle("on",x.checked)});
+    else inp.parentNode.classList.toggle("on",inp.checked);
+    onchg(inp)}})}
+function fail(msg,id){var e=document.getElementById(id);e.textContent=msg;e.scrollIntoView({block:"center"})}
+function fileList(){
+  var el=document.getElementById("flist");if(!el)return;
+  urls.forEach(URL.revokeObjectURL);urls=[];
+  el.innerHTML=s.files.map(function(f,i){var img=kind(f)=="img",u=img?URL.createObjectURL(f):"";if(u)urls.push(u);
+    return '<div class="fi">'+(img?'<img src="'+u+'" alt="">':'<span class="vid" aria-hidden="true">'+(kind(f)=="doc"?"📄":"▶")+'</span>')+'<span class="nm"><b>'+esc(f.name)+'</b><small>'+KIND[kind(f)]+" · "+mb(f.size)+'</small></span><button type="button" data-i="'+i+'" aria-label="Ukloni '+esc(f.name)+'">Ukloni</button></div>'}).join("");
+  el.querySelectorAll("button").forEach(function(b){b.onclick=function(){s.files.splice(+b.dataset.i,1);document.getElementById("e4").textContent="";fileList()}})}
+function bindFiles(){
+  var inp=document.getElementById("files");
+  inp.onchange=function(){var err="";
+    [].forEach.call(inp.files,function(f){
+      if(s.files.length>=CFG.maxFiles)err="Najviše "+CFG.maxFiles+" priloga.";
+      else if(!kind(f))err=f.name+": dopuštene su slike, video i dokumenti (PDF, Word, Excel, PowerPoint, tekst).";
+      else if(f.size>CFG.maxMB*1048576)err=f.name+" je veća od "+CFG.maxMB+" MB.";
+      else s.files.push(f)});
+    inp.value="";document.getElementById("e4").textContent=err;fileList()};
+  fileList()}
+function render(){
+  var st=s.step,done=st==4;
+  document.getElementById("stepLabel").textContent=st==-1?"Dobrovoljna prijava događaja / Dobrovoljno izvješćivanje":done?"Prijava poslana":"Korak "+(st+1)+" od 4: "+TITLES[st];
+  document.getElementById("bar").style.width=(st<0?0:done?100:(st+1)*25)+"%";
+  if(st==-1)return intro();
+  if(st==0){
+    main.innerHTML='<h2>Što se dogodilo?</h2><p class="muted">Odaberi najbližu vrstu. Točnu ćemo odrediti zajedno.</p>'+opts("cat",CATS,s.cat,"radio")+'<p class="err" id="e1" role="alert"></p>';
+    bindOpts(function(i){s.cat=+i.value;document.getElementById("e1").textContent=""});
+    setNav(true,"Dalje",function(){s.cat===null?fail("Odaberi vrstu događaja.","e1"):(s.step=1,render())});
+    document.getElementById("back").onclick=function(){s.step=-1;render()}}
+  if(st==1){
+    main.innerHTML='<h2>Gdje i kada?</h2><label class="f" for="when">Datum i vrijeme</label><input type="datetime-local" id="when" value="'+esc(s.when)+'">'
+    +'<label class="f" for="place">Lokacija</label><input type="text" id="place" placeholder="npr. hangar 2, stajanka B" value="'+esc(s.place)+'">'
+    +'<label class="f" for="unit">Postrojba</label><select id="unit"><option value="">Ne navodim</option>'+UNITS.map(function(u){return'<option'+(u==s.unit?" selected":"")+'>'+u+'</option>'}).join("")+'</select>'
+    +'<label class="f" for="ac">Tip i oznaka zrakoplova</label><input type="text" id="ac" placeholder="Neobavezno" value="'+esc(s.ac)+'">'
+    +'<label class="f" for="phase">Aktivnost</label><select id="phase">'+PHASE.map(function(p){return'<option'+(p==s.phase?" selected":"")+'>'+p+'</option>'}).join("")+'</select>';
+    setNav(true,"Dalje",function(){grab();s.step=2;render()})}
+  if(st==2){
+    main.innerHTML='<h2>Opiši događaj</h2><label class="f" for="desc">Što se dogodilo?</label><textarea id="desc" placeholder="Što si vidio, što je pomoglo ili spriječilo posljedice?">'+esc(s.desc)+'</textarea><p class="err" id="e2" role="alert"></p>'
+    +'<p style="font-weight:700;margin:14px 0 0">Što je tome pridonijelo?</p>'+opts("fac",FACT,s.factors,"checkbox",1)
+    +'<p style="font-weight:700;margin:6px 0 0">Koliko je bilo ozbiljno?</p>'+opts("sev",SEV,s.sev,"radio")+'<p class="err" id="e3" role="alert"></p>'
+    +'<p style="font-weight:700;margin:14px 0 0">Slike, video i dokumenti</p><p class="muted" style="font-size:15px;margin:0">Neobavezno. Do '+CFG.maxFiles+' priloga, svaki do '+CFG.maxMB+' MB.</p>'
+    +'<label class="addf"><input type="file" id="files" accept="image/*,video/*,'+DOCS+'" multiple><span>+ Dodaj sliku, video ili dokument</span></label><div class="files" id="flist"></div><p class="err" id="e4" role="alert"></p>';
+    bindOpts(function(i){var v=+i.value;if(i.name=="sev"){s.sev=v;document.getElementById("e3").textContent=""}else{var k=s.factors.indexOf(v);i.checked?(k<0&&s.factors.push(v)):(k>-1&&s.factors.splice(k,1))}});
+    bindFiles();
+    setNav(true,"Dalje",function(){grab();
+      if(s.desc.trim().length<10)return fail("Napiši barem jednu rečenicu o tome što se dogodilo.","e2");
+      if(s.sev===null)return fail("Odaberi ozbiljnost događaja.","e3");
+      s.step=3;render()})}
+  if(st==3){
+    var row=function(a,b){return'<dt>'+a+'</dt><dd>'+(b?esc(b):'<span class="muted">Nije uneseno</span>')+'</dd>'};
+    var tot=s.files.reduce(function(a,f){return a+f.size},0),nv=s.files.filter(function(f){return kind(f)=="vid"}).length;
+    main.innerHTML='<h2>Pregled i slanje</h2><dl>'+row("Vrsta",CATS[s.cat][0])+row("Kada i gdje",s.when.replace("T"," u ")+(s.place?", "+s.place:""))+row("Postrojba",s.unit)+row("Zrakoplov",s.ac)+row("Aktivnost",s.phase)+row("Opis",s.desc)+row("Pridonijelo",s.factors.map(function(i){return FACT[i]}).join(", "))+row("Ozbiljnost",SEV[s.sev][0])
+    +row("Prilozi",s.files.length?s.files.length+" ("+mb(tot)+")":"")+'</dl>'
+    +'<p style="font-weight:700;margin:14px 0 0">Kako šalješ prijavu?</p>'+opts("anon",[["Anonimno","Bez povratne informacije"],["Uz moj kontakt","Voditelj sigurnosti može postaviti pitanja"]],s.anon?0:1,"radio")
+    +'<div id="cw"'+(s.anon?" hidden":"")+'><label class="f" for="contact">Ime i kontakt</label><input type="text" id="contact" value="'+esc(s.contact)+'"></div>'
+    +'<p class="muted" id="vnote" style="font-size:15px"'+(s.anon&&nv?"":" hidden")+'>Iz slika uklanjamo podatke o lokaciji i uređaju. Video ih može sadržavati.</p>'
+    +(s.files.length?'<div class="note warn"><b>Prilozi se ne šalju</b><br>Ovim putem odlazi samo tekst prijave. Prilozi ostaju na tvom uređaju, a u prijavi će biti navedeni samo njihovi nazivi.</div>':"")
+    +'<div class="note" id="where">Prijava se šalje izravno '+primatelj()+'. Ništa se ne sprema u tvom pregledniku.</div><p class="err" id="e5" role="alert"></p>';
+    bindOpts(function(i){s.anon=i.value=="0";document.getElementById("cw").hidden=s.anon;document.getElementById("vnote").hidden=!(s.anon&&nv)});
+    setNav(true,"Pošalji prijavu",function(){grab();send(this)})}
+  if(st==4){
+    main.innerHTML='<h2 class="done">Prijava je poslana</h2><p class="muted">Broj prijave</p><p class="ref">'+esc(s.ref)+'</p>'
+    +'<p>Prijava je poslana '+primatelj()+'. Svi podaci su obrisani iz obrasca.</p>'
+    +'<p><b>Što se dalje događa</b></p><p>Voditelj sigurnosti pregledava prijavu i procjenjuje rizik.</p><p>'+(s.anon?"Prijava je anonimna, pa povratne informacije neće biti.":"Dobit ćeš povratnu informaciju o poduzetim mjerama.")+'</p><p>Prijava služi za učenje i poboljšanje sigurnosti, a ne za kažnjavanje.</p>';
+    setNav(false,"Nova prijava",function(){s=fresh();render()})}
+  main.focus({preventScroll:true});window.scrollTo(0,0)}
+function intro(){
+  main.innerHTML='<h1>Prijavi što si vidio. Pomozi da se ne ponovi.</h1><p>Dobrovoljna prijava sigurnosnog događaja u zrakoplovstvu, od kvara do izbjegnute nezgode.</p>'
+  +'<ul class="facts"><li><b>Povjerljivo</b>Možeš prijaviti anonimno.</li><li><b>Brzo</b>Četiri kratka koraka, oko tri minute.</li><li><b>Bez krivca</b>Pogreška nije povod za kaznu. Iznimka je namjerno kršenje propisa.</li></ul>'
+  +installHint()
+  +'<p class="demo">Prijava se šalje izravno '+primatelj()+'. Ništa se ne sprema u tvom pregledniku.</p>';
+  var ib=document.getElementById("inst");
+  if(ib)ib.onclick=function(){instEvt.prompt();instEvt.userChoice.then(function(){instEvt=null;render()})};
+  setNav(false,"Započni prijavu",function(){s.step=0;render()})}
+// poziv na instalaciju (dodavanje na početni zaslon) kad je obrazac otvoren s web adrese u pregledniku
+var instEvt=null;
+addEventListener("beforeinstallprompt",function(e){e.preventDefault();instEvt=e;if(s.step==-1)render()});
+function installHint(){
+  if(!/^https?:$/.test(location.protocol)||matchMedia("(display-mode: standalone)").matches||navigator.standalone)return"";
+  var h='<div class="note"><b>Instaliraj kao aplikaciju</b><br>Dodaj prijavu na početni zaslon za brži pristup, i bez mreže.';
+  if(instEvt)return h+'<button type="button" id="inst">Dodaj na početni zaslon</button></div>';
+  if(/iPhone|iPad|iPod/.test(navigator.userAgent))return h+'<br>U Safariju dodirni <b>Dijeli</b> pa <b>Dodaj na početni zaslon</b>.</div>';
+  return""}
+s.step=-1;render();
+</script>
+</body>
+</html>
