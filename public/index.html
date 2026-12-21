@@ -231,7 +231,7 @@ function render(){
     +(s.files.length?'<div class="note warn"><b>Prilozi se ne šalju</b><br>Ovim putem odlazi samo tekst prijave. Prilozi ostaju na tvom uređaju, a u prijavi će biti navedeni samo njihovi nazivi.</div>':"")
     +'<div class="note" id="where">Prijava se šalje izravno '+primatelj()+'. Ništa se ne sprema u tvom pregledniku.</div><p class="err" id="e5" role="alert"></p>';
     bindOpts(function(i){s.anon=i.value=="0";document.getElementById("cw").hidden=s.anon;document.getElementById("vnote").hidden=!(s.anon&&nv)});
-    setNav(true,"Pošalji prijavu",function(){grab();send(this)})}
+    setNav(true,"Pošalji prijavu",function(){grab();if(!s.anon&&!s.contact.trim())return fail("Upiši ime i kontakt ili odaberi Anonimno.","e5");send(this)})}
   if(st==4){
     main.innerHTML='<h2 class="done">Prijava je poslana</h2><p class="muted">Broj prijave</p><p class="ref">'+esc(s.ref)+'</p>'
     +'<p>Prijava je poslana '+primatelj()+'. Svi podaci su obrisani iz obrasca.</p>'
