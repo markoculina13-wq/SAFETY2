@@ -56,7 +56,7 @@ function flatten(body) {
 }
 
 // privitak nastaje samo u memoriji
-async function buildAttachment(body, ref) {
+async function buildAttachment(body, ref, extra = []) {
   if (FORMAT === "xlsx") {
     const row = flatten(body);
     const keys = Object.keys(row);
@@ -70,10 +70,18 @@ async function buildAttachment(body, ref) {
   }
   const json = JSON.stringify(body, null, 2);
   if (FORMAT === "zip") {
-    // .json se pakira u .zip u memoriji (Brevo odbija .json kao privitak)
-    return { name: `${ref}.zip`, buf: Buffer.from(zipSync({ [`${ref}.json`]: strToU8(json) })) };
+    // .json i svi prilozi pakiraju se u jedan .zip u memoriji (Brevo odbija .json kao privitak)
+    const files = { [`${ref}.json`]: strToU8(json) };
+    for (const f of extra) files[f.name] = [new Uint8Array(f.buf), { level: 0 }]; // slike su već sažete
+    return { name: `${ref}.zip`, buf: Buffer.from(zipSync(files)), packed: true };
   }
   return { name: `${ref}.${FORMAT}`, buf: Buffer.from(json, "utf8") };
+}
+
+// zip sadrži sve u jednom privitku, a ostali formati šalju priloge kao zasebne privitke
+async function buildAll(body, extra) {
+  const main = await buildAttachment(body, body.id, extra);
+  return main.packed ? [main] : [main, ...extra];
 }
 
 class MailError extends Error {
@@ -150,7 +158,7 @@ app.post("/api/posalji-json", async (req, res) => {
       to: ROUTES[body.postrojba],
       subject: `Prijava događaja ${body.id}, eskadrila ${body.postrojba}`,
       text: "U privitku je nova prijava događaja.",
-      attachments: [await buildAttachment(body, body.id), ...extra],
+      attachments: await buildAll(body, extra),
     });
     res.status(200).json({ ok: true });
   } catch (e) {
