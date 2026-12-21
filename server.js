@@ -68,10 +68,11 @@ async function buildAttachment(body, ref) {
 }
 
 class MailError extends Error {
-  constructor(status, code) {
+  constructor(status, code, detail = null) {
     super("Slanje e-pošte nije uspjelo");
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -95,7 +96,9 @@ async function sendMail({ to, subject, text, attachment }) {
   }
   if (!r.ok) {
     const data = await r.json().catch(() => ({}));
-    throw new MailError(r.status, typeof data.code === "string" ? data.code : null);
+    // Brevova poruka greške opisuje problem s računom/ključem, ne sadrži prijavu
+    const detail = typeof data.message === "string" ? data.message.slice(0, 200) : null;
+    throw new MailError(r.status, typeof data.code === "string" ? data.code : null, detail);
   }
 }
 
@@ -128,7 +131,7 @@ app.post("/api/posalji-json", async (req, res) => {
     res.status(200).json({ ok: true });
   } catch (e) {
     // loga se samo status i kod greške, nikad sadržaj prijave
-    if (e instanceof MailError) console.error(`[mail] HTTP ${e.status} kod ${e.code}`);
+    if (e instanceof MailError) console.error(`[mail] HTTP ${e.status} kod ${e.code} poruka: ${e.detail}`);
     else console.error("Neočekivana greška");
     res.status(502).json({ ok: false });
   }
