@@ -98,7 +98,7 @@ var SEV=[["Bez posljedica","Uhvaćeno na vrijeme, nitko nije ugrožen"],["Manja"
 var PHASE=["1. stupanj održavanja","2. stupanj održavanja","3. stupanj održavanja (ZTC)","Kretanje po stajanci","Kretanje po manevarskim površinama","Kretanje u blizini manevarskih površina","Rad zrakoplova na zemlji","Zemaljske operacije","Polijetanje ili slijetanje","Let","Nešto drugo"];
 // područje u Hazard Logu za svaku aktivnost iz PHASE
 var PODR=["Održavanje zrakoplova","Održavanje zrakoplova","Održavanje zrakoplova","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Ugrožavanje na zemlji","Letačka zadaća","Letačka zadaća","Drugo"];
-var UNITS=["393.EH","392.EA","855.PPE","395.ETH","191.ELA","194.EVH","125. EBZS"];
+var UNITS=["A","B","C","D"];
 var TITLES=["Što se dogodilo?","Gdje i kada?","Opiši događaj","Pregled i slanje"];
 function nowLocal(){var d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)}
 function fresh(){return{step:0,cat:null,when:nowLocal(),place:"",unit:"",ac:"",phase:PHASE[0],desc:"",factors:[],sev:null,files:[],anon:true,contact:"",ref:null,saved:null}}
@@ -130,7 +130,7 @@ function record(att,prefix,mapa){
     priSlike:img,priIzvjesca:doc,priDrugo:vid?"Video":"",izvor:"Obrazac Prijava događaja ("+s.ref+")",updated:new Date().toISOString(),
     prijava:{ref:s.ref,kategorija:CATS[s.cat][0],aktivnost:s.phase,cimbenici:s.factors.map(function(i){return FACT[i]}),ozbiljnost:SEV[s.sev][0],anonimno:s.anon,mapa:mapa,
       prilozi:att.map(function(a){return{datoteka:prefix+a.name,vrsta:{img:"slika",vid:"video",doc:"dokument"}[a.kind],velicina:a.blob.size}})}}}
-// prijava se šalje JSON-om na poslužitelj, koji je prosljeđuje na WhatsApp; ništa se ne sprema u pregledniku
+// prijava se šalje JSON-om na poslužitelj, koji je prosljeđuje e-poštom; ništa se ne sprema u pregledniku
 async function send(btn){
   if(busy)return;
   busy=true;btn.disabled=true;btn.textContent="Šaljem…";
@@ -203,10 +203,11 @@ function render(){
   if(st==1){
     main.innerHTML='<h2>Gdje i kada?</h2><label class="f" for="when">Datum i vrijeme</label><input type="datetime-local" id="when" value="'+esc(s.when)+'">'
     +'<label class="f" for="place">Lokacija</label><input type="text" id="place" placeholder="npr. hangar 2, stajanka B" value="'+esc(s.place)+'">'
-    +'<label class="f" for="unit">Postrojba</label><select id="unit"><option value="">Ne navodim</option>'+UNITS.map(function(u){return'<option'+(u==s.unit?" selected":"")+'>'+u+'</option>'}).join("")+'</select>'
+    +'<label class="f" for="unit">Eskadrila</label><select id="unit"><option value=""'+(s.unit?"":" selected")+' disabled>Odaberi eskadrilu</option>'+UNITS.map(function(u){return'<option'+(u==s.unit?" selected":"")+'>'+u+'</option>'}).join("")+'</select><p class="err" id="e1u" role="alert"></p>'
     +'<label class="f" for="ac">Tip i oznaka zrakoplova</label><input type="text" id="ac" placeholder="Neobavezno" value="'+esc(s.ac)+'">'
     +'<label class="f" for="phase">Aktivnost</label><select id="phase">'+PHASE.map(function(p){return'<option'+(p==s.phase?" selected":"")+'>'+p+'</option>'}).join("")+'</select>';
-    setNav(true,"Dalje",function(){grab();s.step=2;render()})}
+    document.getElementById("unit").onchange=function(){document.getElementById("e1u").textContent=""};
+    setNav(true,"Dalje",function(){grab();if(!s.unit)return fail("Odaberi eskadrilu.","e1u");s.step=2;render()})}
   if(st==2){
     main.innerHTML='<h2>Opiši događaj</h2><label class="f" for="desc">Što se dogodilo?</label><textarea id="desc" placeholder="Što si vidio, što je pomoglo ili spriječilo posljedice?">'+esc(s.desc)+'</textarea><p class="err" id="e2" role="alert"></p>'
     +'<p style="font-weight:700;margin:14px 0 0">Što je tome pridonijelo?</p>'+opts("fac",FACT,s.factors,"checkbox",1)
@@ -222,7 +223,7 @@ function render(){
   if(st==3){
     var row=function(a,b){return'<dt>'+a+'</dt><dd>'+(b?esc(b):'<span class="muted">Nije uneseno</span>')+'</dd>'};
     var tot=s.files.reduce(function(a,f){return a+f.size},0),nv=s.files.filter(function(f){return kind(f)=="vid"}).length;
-    main.innerHTML='<h2>Pregled i slanje</h2><dl>'+row("Vrsta",CATS[s.cat][0])+row("Kada i gdje",s.when.replace("T"," u ")+(s.place?", "+s.place:""))+row("Postrojba",s.unit)+row("Zrakoplov",s.ac)+row("Aktivnost",s.phase)+row("Opis",s.desc)+row("Pridonijelo",s.factors.map(function(i){return FACT[i]}).join(", "))+row("Ozbiljnost",SEV[s.sev][0])
+    main.innerHTML='<h2>Pregled i slanje</h2><dl>'+row("Vrsta",CATS[s.cat][0])+row("Kada i gdje",s.when.replace("T"," u ")+(s.place?", "+s.place:""))+row("Eskadrila",s.unit)+row("Zrakoplov",s.ac)+row("Aktivnost",s.phase)+row("Opis",s.desc)+row("Pridonijelo",s.factors.map(function(i){return FACT[i]}).join(", "))+row("Ozbiljnost",SEV[s.sev][0])
     +row("Prilozi",s.files.length?s.files.length+" ("+mb(tot)+")":"")+'</dl>'
     +'<p style="font-weight:700;margin:14px 0 0">Kako šalješ prijavu?</p>'+opts("anon",[["Anonimno","Bez povratne informacije"],["Uz moj kontakt","Voditelj sigurnosti može postaviti pitanja"]],s.anon?0:1,"radio")
     +'<div id="cw"'+(s.anon?" hidden":"")+'><label class="f" for="contact">Ime i kontakt</label><input type="text" id="contact" value="'+esc(s.contact)+'"></div>'
