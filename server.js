@@ -1,11 +1,12 @@
 import "dotenv/config";
 import express from "express";
 import ExcelJS from "exceljs";
+import { zipSync, strToU8 } from "fflate";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BREVO_URL = process.env.BREVO_API_URL || "https://api.brevo.com/v3/smtp/email";
-const FORMAT = (process.env.FILE_FORMAT || "json").toLowerCase(); // json | xlsx | txt
+const FORMAT = (process.env.FILE_FORMAT || "json").toLowerCase(); // json | zip | xlsx | txt
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PORT = Number(process.env.PORT) || 3000;
 const UNITS = ["A", "B", "C", "D"]; // mora odgovarati popisu u obrascu
@@ -21,7 +22,7 @@ function die(msg) {
 }
 if (!BREVO_API_KEY) die("Nedostaje BREVO_API_KEY");
 if (!MAIL_FROM || !EMAIL_RE.test(MAIL_FROM)) die("Nedostaje ili je neispravan MAIL_FROM");
-if (!["json", "xlsx", "txt"].includes(FORMAT)) die("FILE_FORMAT mora biti json, xlsx ili txt");
+if (!["json", "zip", "xlsx", "txt"].includes(FORMAT)) die("FILE_FORMAT mora biti json, zip, xlsx ili txt");
 
 // MAIL_ROUTES: {"A":["a@x.hr","b@x.hr"],"B":"c@x.hr",...}
 let ROUTES;
@@ -64,7 +65,12 @@ async function buildAttachment(body, ref) {
     keys.forEach((k, i) => (ws.getColumn(i + 1).width = k === "opis" ? 60 : 22));
     return { name: `${ref}.xlsx`, buf: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
-  return { name: `${ref}.${FORMAT}`, buf: Buffer.from(JSON.stringify(body, null, 2), "utf8") };
+  const json = JSON.stringify(body, null, 2);
+  if (FORMAT === "zip") {
+    // .json se pakira u .zip u memoriji (Brevo odbija .json kao privitak)
+    return { name: `${ref}.zip`, buf: Buffer.from(zipSync({ [`${ref}.json`]: strToU8(json) })) };
+  }
+  return { name: `${ref}.${FORMAT}`, buf: Buffer.from(json, "utf8") };
 }
 
 class MailError extends Error {
