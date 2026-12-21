@@ -89,7 +89,7 @@ button:focus-visible{outline:3px solid var(--tw);outline-offset:2px}
 </div>
 <script>
 // Postavke za krilo: put do mrežne mape (prikazuje se djelatnicima) i ograničenja priloga
-var CFG={mapa:"\\\\server\\SL\\Ulaz prijava",maxFiles:10,maxMB:300,
+var CFG={mapa:"\\\\server\\SL\\Ulaz prijava",maxFiles:10,maxMB:25,maxTotalMB:12,
   // mobitel: kome se prijava šalje dijeljenjem (e-pošta, Teams …) – prikazuje se djelatniku; prazno = „voditelju sigurnosti letenja”
   primatelj:""};
 var CATS=[["Pogreška pri održavanju","Pogrešna montaža, propušten korak, krivi dio"],["Alat ili strani predmet (FOD)","Zaboravljen alat, predmet u zrakoplovu"],["Tehnički kvar","Kvar sustava ili opreme"],["Dokumentacija i postupci","Nejasan, zastario ili neprovediv postupak"],["Ptice i divljač","Sudar ili blizak prolazak"],["Ljudski čimbenici","Umor, pritisak, komunikacija"],["Zemaljske operacije","Vuča, punjenje gorivom, kretanje vozila"],["Izbjegnut događaj","Zamalo, ali bez posljedica"],["Nešto drugo",""]];
@@ -106,22 +106,27 @@ var s=fresh(),busy=false,urls=[];
 var main=document.getElementById("main"),nav=document.getElementById("nav");
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function mb(n){return n<1048576?Math.max(1,Math.round(n/1024))+" kB":(n/1048576).toFixed(1).replace(".",",")+" MB"}
-var DOCS=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv";
-function kind(f){return /^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)?"img":/^video\//.test(f.type)||/\.(mp4|mov|m4v|3gp|avi|webm|mkv)$/i.test(f.name)?"vid":/\.(pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|csv)$/i.test(f.name)?"doc":""}
+var DOCS=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.ods,.rtf,.txt,.csv";
+var OKEXT=/^\.(jpe?g|png|gif|pdf|docx?|xlsx?|pptx?|ods|rtf|txt|csv|mp4|m4v|mov|avi|mkv|mpe?g|wmv)$/;
+function kind(f){return /^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)?"img":/^video\//.test(f.type)||/\.(mp4|mov|m4v|3gp|avi|webm|mkv)$/i.test(f.name)?"vid":/\.(pdf|docx?|xlsx?|pptx?|ods|rtf|txt|csv)$/i.test(f.name)?"doc":""}
 var KIND={img:"Slika",vid:"Video",doc:"Dokument"};
 function newRef(){var d=nowLocal().replace(/[-:]/g,"");return"PRI-"+d.slice(0,8)+"-"+d.slice(9,13)+"-"+Math.random().toString(36).slice(2,5).toUpperCase()}
 
 function primatelj(){return CFG.primatelj?esc(CFG.primatelj):"voditelju sigurnosti letenja"}
-// slike u anonimnoj prijavi ponovno se kodiraju kako bi se uklonili EXIF podaci (GPS, uređaj)
+// slike se ponovno kodiraju (JPEG, najviše 2000 px): uklanja se EXIF (GPS, uređaj), a privitak ostaje malen
 async function clean(f){
-  try{var b=await createImageBitmap(f),c=document.createElement("canvas");c.width=b.width;c.height=b.height;c.getContext("2d").drawImage(b,0,0);if(b.close)b.close();
-    var o=await new Promise(function(r){c.toBlob(r,"image/jpeg",.92)});return o?{blob:o,ext:".jpg"}:null}catch(e){return null}}
+  try{var b=await createImageBitmap(f),c=document.createElement("canvas");var sc=Math.min(1,2000/Math.max(b.width,b.height));c.width=Math.round(b.width*sc);c.height=Math.round(b.height*sc);c.getContext("2d").drawImage(b,0,0,c.width,c.height);if(b.close)b.close();
+    var o=await new Promise(function(r){c.toBlob(r,"image/jpeg",.85)});return o?{blob:o,ext:".jpg"}:null}catch(e){return null}}
 async function prep(){
   var out=[];
   for(var i=0;i<s.files.length;i++){
-    var f=s.files[i],k=kind(f),ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[""])[0].toLowerCase(),c=s.anon&&k=="img"?await clean(f):null;
-    out.push({name:"prilog_"+String(i+1).padStart(2,"0")+(c?c.ext:ext),blob:c?c.blob:f,kind:k})}
+    var f=s.files[i],k=kind(f),ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[""])[0].toLowerCase(),c=k=="img"?await clean(f):null,fe=c?c.ext:ext;
+    if(!OKEXT.test(fe))throw{bad:f.name};
+    out.push({name:"prilog_"+String(i+1).padStart(2,"0")+fe,blob:c?c.blob:f,kind:k})}
+  var tot=out.reduce(function(a,o){return a+o.blob.size},0);
+  if(tot>CFG.maxTotalMB*1048576)throw{big:tot};
   return out}
+function b64(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(",")[1]||"")};r.onerror=rej;r.readAsDataURL(b)})}
 // izvješće u formatu koji čita Hazard Log (vrsta, datumDog, opis …); detalji obrasca u polju prijava
 function record(att,prefix,mapa){
   var w=s.when||nowLocal(),img=att.some(function(a){return a.kind=="img"}),vid=att.some(function(a){return a.kind=="vid"}),doc=att.some(function(a){return a.kind=="doc"});
@@ -139,12 +144,13 @@ async function send(btn){
   var ctl=new AbortController(),tm=setTimeout(function(){ctl.abort()},30000),ok=false;
   try{
     var att=await prep(),rec=record(att,s.ref+"_",CFG.mapa);
+    rec.privici=await Promise.all(att.map(function(a){return b64(a.blob).then(function(d){return{ime:s.ref+"_"+a.name,data:d}})}));
     var r=await fetch("/api/posalji-json",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(rec),signal:ctl.signal,cache:"no-store"});
     if(r.status!==200)throw new Error("HTTP "+r.status);
     ok=true}
   catch(e){
     busy=false;btn.disabled=false;btn.textContent="Pošalji prijavu";
-    e5.textContent=e&&e.name=="AbortError"?"Slanje je trajalo predugo. Provjeri vezu i pokušaj ponovno.":"Prijavu nije moguće poslati. Podaci su i dalje u obrascu, pokušaj ponovno.";
+    e5.textContent=e&&e.bad?"Datoteka "+e.bad+" je vrste koja se ne može poslati. Ukloni je ili je pretvori u JPG ili PDF.":e&&e.big?"Prilozi su preveliki ("+mb(e.big)+"). Zajedno smiju imati najviše "+CFG.maxTotalMB+" MB, pa ukloni neke.":e&&e.name=="AbortError"?"Slanje je trajalo predugo. Provjeri vezu i pokušaj ponovno.":"Prijavu nije moguće poslati. Podaci su i dalje u obrascu, pokušaj ponovno.";
     e5.scrollIntoView({block:"center"})}
   finally{clearTimeout(tm)}
   if(ok)clearForm()}
@@ -212,7 +218,7 @@ function render(){
     main.innerHTML='<h2>Opiši događaj</h2><label class="f" for="desc">Što se dogodilo?</label><textarea id="desc" placeholder="Što si vidio, što je pomoglo ili spriječilo posljedice?">'+esc(s.desc)+'</textarea><p class="err" id="e2" role="alert"></p>'
     +'<p style="font-weight:700;margin:14px 0 0">Što je tome pridonijelo?</p>'+opts("fac",FACT,s.factors,"checkbox",1)
     +'<p style="font-weight:700;margin:6px 0 0">Koliko je bilo ozbiljno?</p>'+opts("sev",SEV,s.sev,"radio")+'<p class="err" id="e3" role="alert"></p>'
-    +'<p style="font-weight:700;margin:14px 0 0">Slike, video i dokumenti</p><p class="muted" style="font-size:15px;margin:0">Neobavezno. Do '+CFG.maxFiles+' priloga, svaki do '+CFG.maxMB+' MB.</p>'
+    +'<p style="font-weight:700;margin:14px 0 0">Slike, video i dokumenti</p><p class="muted" style="font-size:15px;margin:0">Neobavezno. Do '+CFG.maxFiles+' priloga, zajedno do '+CFG.maxTotalMB+' MB (slike se automatski smanjuju).</p>'
     +'<label class="addf"><input type="file" id="files" accept="image/*,video/*,'+DOCS+'" multiple><span>+ Dodaj sliku, video ili dokument</span></label><div class="files" id="flist"></div><p class="err" id="e4" role="alert"></p>';
     bindOpts(function(i){var v=+i.value;if(i.name=="sev"){s.sev=v;document.getElementById("e3").textContent=""}else{var k=s.factors.indexOf(v);i.checked?(k<0&&s.factors.push(v)):(k>-1&&s.factors.splice(k,1))}});
     bindFiles();
@@ -228,7 +234,7 @@ function render(){
     +'<p style="font-weight:700;margin:14px 0 0">Kako šalješ prijavu?</p>'+opts("anon",[["Anonimno","Bez povratne informacije"],["Uz moj kontakt","Voditelj sigurnosti može postaviti pitanja"]],s.anon?0:1,"radio")
     +'<div id="cw"'+(s.anon?" hidden":"")+'><label class="f" for="contact">Ime i kontakt</label><input type="text" id="contact" value="'+esc(s.contact)+'"></div>'
     +'<p class="muted" id="vnote" style="font-size:15px"'+(s.anon&&nv?"":" hidden")+'>Iz slika uklanjamo podatke o lokaciji i uređaju. Video ih može sadržavati.</p>'
-    +(s.files.length?'<div class="note warn"><b>Prilozi se ne šalju</b><br>Ovim putem odlazi samo tekst prijave. Prilozi ostaju na tvom uređaju, a u prijavi će biti navedeni samo njihovi nazivi.</div>':"")
+    
     +'<div class="note" id="where">Prijava se šalje izravno '+primatelj()+'. Ništa se ne sprema u tvom pregledniku.</div><p class="err" id="e5" role="alert"></p>';
     bindOpts(function(i){s.anon=i.value=="0";document.getElementById("cw").hidden=s.anon;document.getElementById("vnote").hidden=!(s.anon&&nv)});
     setNav(true,"Pošalji prijavu",function(){grab();if(!s.anon&&!s.contact.trim())return fail("Upiši ime i kontakt ili odaberi Anonimno.","e5");send(this)})}
