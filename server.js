@@ -4,23 +4,40 @@ import ExcelJS from "exceljs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const GRAPH = process.env.WA_GRAPH_BASE || "https://graph.facebook.com/v21.0";
-const UPLOAD_MIME = process.env.WA_UPLOAD_MIME || "text/plain";
-const FORMAT = (process.env.WA_FORMAT || "json").toLowerCase(); // "json" ili "xlsx"
+const BREVO_URL = process.env.BREVO_API_URL || "https://api.brevo.com/v3/smtp/email";
+const FORMAT = (process.env.FILE_FORMAT || "json").toLowerCase(); // json | xlsx | txt
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const TEMPLATE = "prijava_csl_json";
 const PORT = Number(process.env.PORT) || 3000;
+const UNITS = ["A", "B", "C", "D"]; // mora odgovarati popisu u obrascu
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const REF_RE = /^PRI-\d{8}-\d{4}-[A-Z0-9]{1,6}$/;
 
-const missing = ["WA_PHONE_NUMBER_ID", "WA_ACCESS_TOKEN", "CSL_WHATSAPP_NUMBER"].filter((k) => !process.env[k]);
-if (missing.length) {
-  console.error("Nedostaju varijable okruženja: " + missing.join(", "));
+const { BREVO_API_KEY, MAIL_FROM } = process.env;
+const FROM_NAME = process.env.MAIL_FROM_NAME || "Prijava događaja";
+
+function die(msg) {
+  console.error(msg);
   process.exit(1);
 }
-const { WA_PHONE_NUMBER_ID, WA_ACCESS_TOKEN } = process.env;
-const TO = process.env.CSL_WHATSAPP_NUMBER.replace(/\D/g, "");
+if (!BREVO_API_KEY) die("Nedostaje BREVO_API_KEY");
+if (!MAIL_FROM || !EMAIL_RE.test(MAIL_FROM)) die("Nedostaje ili je neispravan MAIL_FROM");
+if (!["json", "xlsx", "txt"].includes(FORMAT)) die("FILE_FORMAT mora biti json, xlsx ili txt");
+
+// MAIL_ROUTES: {"A":["a@x.hr","b@x.hr"],"B":"c@x.hr",...}
+let ROUTES;
+try {
+  const raw = JSON.parse(process.env.MAIL_ROUTES || "");
+  ROUTES = {};
+  for (const u of UNITS) {
+    const list = (Array.isArray(raw[u]) ? raw[u] : [raw[u]]).map((x) => String(x ?? "").trim());
+    if (!list.length || !list.every((x) => EMAIL_RE.test(x))) throw new Error();
+    ROUTES[u] = [...new Set(list)];
+  }
+} catch {
+  die(`MAIL_ROUTES mora biti JSON s ispravnim e-mail adresama za eskadrile: ${UNITS.join(", ")}`);
+}
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "public");
-const REF_RE = /^PRI-\d{8}-\d{4}-[A-Z0-9]{1,6}$/;
 
 // jedan redak: zaglavlja = nazivi polja prijave, ugniježđeno polje "prijava" se spljošti
 function flatten(body) {
@@ -34,8 +51,8 @@ function flatten(body) {
   return row;
 }
 
-// datoteka nastaje samo u memoriji
-async function buildFile(body, ref) {
+// privitak nastaje samo u memoriji
+async function buildAttachment(body, ref) {
   if (FORMAT === "xlsx") {
     const row = flatten(body);
     const keys = Object.keys(row);
@@ -45,32 +62,41 @@ async function buildFile(body, ref) {
     ws.addRow(keys.map((k) => (row[k] === null || typeof row[k] === "object" ? JSON.stringify(row[k]) : row[k])));
     ws.getRow(1).font = { bold: true };
     keys.forEach((k, i) => (ws.getColumn(i + 1).width = k === "opis" ? 60 : 22));
-    const buf = await wb.xlsx.writeBuffer();
-    return { blob: new Blob([buf], { type: XLSX_MIME }), mime: XLSX_MIME, filename: `${ref}.xlsx` };
+    return { name: `${ref}.xlsx`, buf: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
-  const mime = UPLOAD_MIME;
-  return { blob: new Blob([Buffer.from(JSON.stringify(body, null, 2), "utf8")], { type: mime }), mime, filename: `${ref}.json` };
+  return { name: `${ref}.${FORMAT}`, buf: Buffer.from(JSON.stringify(body, null, 2), "utf8") };
 }
 
-class WaError extends Error {
-  constructor(step, status, code) {
-    super(`WhatsApp ${step} nije uspio`);
-    this.step = step;
+class MailError extends Error {
+  constructor(status, code) {
+    super("Slanje e-pošte nije uspjelo");
     this.status = status;
     this.code = code;
   }
 }
 
-async function waFetch(step, url, init) {
+async function sendMail({ to, subject, text, attachment }) {
   let r;
   try {
-    r = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
+    r = await fetch(BREVO_URL, {
+      method: "POST",
+      headers: { "api-key": BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        sender: { name: FROM_NAME, email: MAIL_FROM },
+        to: to.map((email) => ({ email })),
+        subject,
+        textContent: text,
+        attachment: [{ name: attachment.name, content: attachment.buf.toString("base64") }],
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
   } catch {
-    throw new WaError(step, 0, "network");
+    throw new MailError(0, "network");
   }
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new WaError(step, r.status, data?.error?.code ?? null);
-  return data;
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({}));
+    throw new MailError(r.status, typeof data.code === "string" ? data.code : null);
+  }
 }
 
 const app = express();
@@ -85,46 +111,24 @@ app.use(express.json({ limit: "1mb" }));
 
 app.post("/api/posalji-json", async (req, res) => {
   const body = req.body;
-  if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.id !== "string" || !REF_RE.test(body.id)) {
+  if (
+    !body || typeof body !== "object" || Array.isArray(body) ||
+    typeof body.id !== "string" || !REF_RE.test(body.id) ||
+    typeof body.postrojba !== "string" || !Object.hasOwn(ROUTES, body.postrojba)
+  ) {
     return res.status(400).json({ ok: false });
   }
   try {
-    const { blob: file, mime, filename } = await buildFile(body, body.id);
-    const form = new FormData();
-    form.append("messaging_product", "whatsapp");
-    form.append("type", mime);
-    form.append("file", file, filename);
-
-    const auth = { Authorization: `Bearer ${WA_ACCESS_TOKEN}` };
-    const media = await waFetch("upload", `${GRAPH}/${WA_PHONE_NUMBER_ID}/media`, {
-      method: "POST",
-      headers: auth,
-      body: form,
+    await sendMail({
+      to: ROUTES[body.postrojba],
+      subject: `Prijava događaja ${body.id}, eskadrila ${body.postrojba}`,
+      text: "U privitku je nova prijava događaja.",
+      attachment: await buildAttachment(body, body.id),
     });
-    if (!media.id) throw new WaError("upload", 200, "no_media_id");
-
-    const docMsg = { messaging_product: "whatsapp", to: TO, type: "document", document: { id: media.id, filename } };
-    const tplMsg = {
-      messaging_product: "whatsapp",
-      to: TO,
-      type: "template",
-      template: {
-        name: TEMPLATE,
-        language: { code: "hr" },
-        components: [{ type: "header", parameters: [{ type: "document", document: { id: media.id, filename } }] }],
-      },
-    };
-    // WA_MODE=document: obična poruka s dokumentom (za testiranje prije odobrenja predloška)
-    await waFetch("poruka", `${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
-      method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify(process.env.WA_MODE === "document" ? docMsg : tplMsg),
-    });
-
     res.status(200).json({ ok: true });
   } catch (e) {
-    // loga se samo korak i kod greške, nikad sadržaj prijave
-    if (e instanceof WaError) console.error(`[${e.step}] HTTP ${e.status} kod ${e.code}`);
+    // loga se samo status i kod greške, nikad sadržaj prijave
+    if (e instanceof MailError) console.error(`[mail] HTTP ${e.status} kod ${e.code}`);
     else console.error("Neočekivana greška");
     res.status(502).json({ ok: false });
   }
