@@ -1,20 +1,19 @@
 import "dotenv/config";
 import express from "express";
-import ExcelJS from "exceljs";
 import { zipSync, strToU8 } from "fflate";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BREVO_URL = process.env.BREVO_API_URL || "https://api.brevo.com/v3/smtp/email";
-const FORMAT = (process.env.FILE_FORMAT || "json").toLowerCase(); // json | zip | xlsx | txt
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PORT = Number(process.env.PORT) || 3000;
 const UNITS = ["A", "B", "C", "D"]; // mora odgovarati popisu u obrascu
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
-const MAX_FILES = 10;
-const MAX_TOTAL = 12 * 1024 * 1024; // Brevo: 20 MB po poruci uključujući base64
-const FILE_RE = /^PRI-\d{8}-\d{4}-[A-Z0-9]{1,6}_prilog_\d{2}\.(jpe?g|png|gif|pdf|docx?|xlsx?|pptx?|ods|rtf|txt|csv|mp4|m4v|mov|avi|mkv|mpe?g|wmv)$/i;
 const REF_RE = /^PRI-\d{8}-\d{4}-[A-Z0-9]{1,6}$/;
+const MAX_FILES = 10;
+const MAX_RAW = 30 * 1024 * 1024; // najviše što server uopće prihvaća od preglednika
+// Brevo: 20 MB po poruci, a privitak se u poruci kodira (base64, +33%). Zip veći od ovoga ne šalje se s prilozima
+const MAX_ZIP = 13 * 1024 * 1024;
+const FILE_RE = /^PRI-\d{8}-\d{4}-[A-Z0-9]{1,6}_prilog_\d{2}\.(jpe?g|png|gif|pdf|docx?|xlsx?|pptx?|ods|rtf|txt|csv|mp4|m4v|mov|avi|mkv|mpe?g|wmv)$/i;
 
 const { BREVO_API_KEY, MAIL_FROM } = process.env;
 const FROM_NAME = process.env.MAIL_FROM_NAME || "Prijava događaja";
@@ -25,7 +24,6 @@ function die(msg) {
 }
 if (!BREVO_API_KEY) die("Nedostaje BREVO_API_KEY");
 if (!MAIL_FROM || !EMAIL_RE.test(MAIL_FROM)) die("Nedostaje ili je neispravan MAIL_FROM");
-if (!["json", "zip", "xlsx", "txt"].includes(FORMAT)) die("FILE_FORMAT mora biti json, zip, xlsx ili txt");
 
 // MAIL_ROUTES: {"A":["a@x.hr","b@x.hr"],"B":"c@x.hr",...}
 let ROUTES;
@@ -43,47 +41,6 @@ try {
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "public");
 
-// jedan redak: zaglavlja = nazivi polja prijave, ugniježđeno polje "prijava" se spljošti
-function flatten(body) {
-  const { prijava, ...row } = body;
-  if (prijava && typeof prijava === "object") {
-    const { ref, cimbenici, prilozi, ...rest } = prijava;
-    Object.assign(row, rest);
-    row.cimbenici = Array.isArray(cimbenici) ? cimbenici.join("; ") : "";
-    row.prilozi = Array.isArray(prilozi) ? prilozi.map((a) => a.datoteka).join("; ") : "";
-  }
-  return row;
-}
-
-// privitak nastaje samo u memoriji
-async function buildAttachment(body, ref, extra = []) {
-  if (FORMAT === "xlsx") {
-    const row = flatten(body);
-    const keys = Object.keys(row);
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("Prijava");
-    ws.addRow(keys);
-    ws.addRow(keys.map((k) => (row[k] === null || typeof row[k] === "object" ? JSON.stringify(row[k]) : row[k])));
-    ws.getRow(1).font = { bold: true };
-    keys.forEach((k, i) => (ws.getColumn(i + 1).width = k === "opis" ? 60 : 22));
-    return { name: `${ref}.xlsx`, buf: Buffer.from(await wb.xlsx.writeBuffer()) };
-  }
-  const json = JSON.stringify(body, null, 2);
-  if (FORMAT === "zip") {
-    // .json i svi prilozi pakiraju se u jedan .zip u memoriji (Brevo odbija .json kao privitak)
-    const files = { [`${ref}.json`]: strToU8(json) };
-    for (const f of extra) files[f.name] = [new Uint8Array(f.buf), { level: 0 }]; // slike su već sažete
-    return { name: `${ref}.zip`, buf: Buffer.from(zipSync(files)), packed: true };
-  }
-  return { name: `${ref}.${FORMAT}`, buf: Buffer.from(json, "utf8") };
-}
-
-// zip sadrži sve u jednom privitku, a ostali formati šalju priloge kao zasebne privitke
-async function buildAll(body, extra) {
-  const main = await buildAttachment(body, body.id, extra);
-  return main.packed ? [main] : [main, ...extra];
-}
-
 class MailError extends Error {
   constructor(status, code, detail = null) {
     super("Slanje e-pošte nije uspjelo");
@@ -93,7 +50,22 @@ class MailError extends Error {
   }
 }
 
-async function sendMail({ to, subject, text, attachments }) {
+// cijela prijava (s prilozima) kao jedna datoteka _prijava.txt, zapakirana u .zip; sve samo u memoriji
+function buildZip(body) {
+  const txt = JSON.stringify(body, null, 2);
+  return Buffer.from(zipSync({ [`${body.id}_prijava.txt`]: strToU8(txt) }, { level: 6 }));
+}
+
+// isti zapis bez priloga: popis naziva ostaje u prijava.prilozi_izostavljeni
+function withoutAttachments(body) {
+  const { priloziSadrzaj, ...rest } = body;
+  const prijava = { ...(rest.prijava || {}) };
+  prijava.prilozi_izostavljeni = Array.isArray(prijava.prilozi) ? prijava.prilozi.map((a) => a?.datoteka).filter(Boolean) : [];
+  prijava.prilozi = [];
+  return { ...rest, priSlike: false, priIzvjesca: false, priDrugo: "", prijava };
+}
+
+async function sendMail({ to, subject, text, attachment }) {
   let r;
   try {
     r = await fetch(BREVO_URL, {
@@ -104,9 +76,9 @@ async function sendMail({ to, subject, text, attachments }) {
         to: to.map((email) => ({ email })),
         subject,
         textContent: text,
-        attachment: attachments.map((a) => ({ name: a.name, content: a.buf.toString("base64") })),
+        attachment: [{ name: attachment.name, content: attachment.buf.toString("base64") }],
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(30_000),
     });
   } catch {
     throw new MailError(0, "network");
@@ -119,6 +91,24 @@ async function sendMail({ to, subject, text, attachments }) {
   }
 }
 
+// priloziSadrzaj: {naziv: "data:<tip>;base64,<podaci>"}; vraća ukupnu veličinu ili -1 ako je neispravno
+function checkAttachments(body) {
+  const c = body.priloziSadrzaj;
+  if (c === undefined) return 0;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return -1;
+  const names = Object.keys(c);
+  if (names.length > MAX_FILES) return -1;
+  let total = 0;
+  for (const n of names) {
+    const v = c[n];
+    if (!FILE_RE.test(n) || !n.startsWith(body.id + "_") || typeof v !== "string") return -1;
+    const i = v.indexOf(";base64,");
+    if (!v.startsWith("data:") || i < 0) return -1;
+    total += Math.floor(((v.length - i - 8) * 3) / 4);
+  }
+  return total;
+}
+
 const app = express();
 app.disable("x-powered-by");
 // nema request loggera: ni sadržaj prijave ni IP adrese se ne bilježe
@@ -127,10 +117,10 @@ app.use("/api", (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
-app.use(express.json({ limit: "20mb" }));
+app.use(express.json({ limit: "45mb" }));
 
 app.post("/api/posalji-json", async (req, res) => {
-  const { privici, ...body } = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+  const body = req.body;
   if (
     !body || typeof body !== "object" || Array.isArray(body) ||
     typeof body.id !== "string" || !REF_RE.test(body.id) ||
@@ -138,29 +128,25 @@ app.post("/api/posalji-json", async (req, res) => {
   ) {
     return res.status(400).json({ ok: false });
   }
-  // privici: [{ime, data(base64)}], isključivo u memoriji; nazivi odgovaraju poljima prijava.prilozi[].datoteka
-  const extra = [];
-  if (privici !== undefined) {
-    let total = 0;
-    if (!Array.isArray(privici) || privici.length > MAX_FILES) return res.status(400).json({ ok: false });
-    for (const p of privici) {
-      if (!p || typeof p.ime !== "string" || typeof p.data !== "string" || !FILE_RE.test(p.ime) || !p.ime.startsWith(body.id + "_")) {
-        return res.status(400).json({ ok: false });
-      }
-      const buf = Buffer.from(p.data, "base64");
-      total += buf.length;
-      if (!buf.length || total > MAX_TOTAL) return res.status(413).json({ ok: false });
-      extra.push({ name: p.ime, buf });
-    }
-  }
+  const size = checkAttachments(body);
+  if (size < 0) return res.status(400).json({ ok: false });
+  if (size > MAX_RAW) return res.status(413).json({ ok: false });
+
   try {
+    let zip = buildZip(body);
+    let bezPriloga = false;
+    if (zip.length > MAX_ZIP) {
+      // prevelik za e-poštu: šalje se samo tekst prijave
+      zip = buildZip(withoutAttachments(body));
+      bezPriloga = true;
+    }
     await sendMail({
       to: ROUTES[body.postrojba],
       subject: `Prijava događaja ${body.id}, eskadrila ${body.postrojba}`,
-      text: "U privitku je nova prijava događaja.",
-      attachments: await buildAll(body, extra),
+      text: "U privitku je nova prijava događaja." + (bezPriloga ? " Prilozi nisu poslani jer su preveliki za e-poštu." : ""),
+      attachment: { name: `${body.id}.zip`, buf: zip },
     });
-    res.status(200).json({ ok: true });
+    res.status(200).json({ ok: true, bezPriloga });
   } catch (e) {
     // loga se samo status i kod greške, nikad sadržaj prijave
     if (e instanceof MailError) console.error(`[mail] HTTP ${e.status} kod ${e.code} poruka: ${e.detail}`);
